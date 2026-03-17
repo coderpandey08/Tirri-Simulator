@@ -1,0 +1,673 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>3D Auto-Rickshaw Simulator - Realistic City</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        :root {
+            --primary-green: #2e7d32;
+            --accent-yellow: #ffc107;
+            --ui-font: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #000;
+            font-family: var(--ui-font);
+        }
+
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            background: #111;
+        }
+
+        #overlay, #death-screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.9);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+            color: white;
+            text-align: center;
+        }
+
+        #death-screen {
+            display: none;
+            background: rgba(20, 20, 20, 0.95);
+        }
+
+        .btn {
+            background: var(--accent-yellow);
+            color: #000;
+            border: none;
+            padding: 15px 40px;
+            font-size: 1.5rem;
+            font-weight: bold;
+            border-radius: 50px;
+            cursor: pointer;
+            transition: transform 0.2s, background 0.2s;
+            margin-top: 20px;
+        }
+
+        .btn:hover {
+            background: #ffdb70;
+            transform: scale(1.05);
+        }
+
+        #hud {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            right: 10px;
+            display: flex;
+            justify-content: space-between;
+            pointer-events: none;
+            z-index: 100;
+        }
+
+        /* MINI-MAP STYLE */
+        #minimap-container {
+            position: absolute;
+            top: 60px;
+            left: 10px;
+            width: 150px;
+            height: 150px;
+            background: rgba(0, 0, 0, 0.5);
+            border: 2px solid rgba(255, 255, 255, 0.2);
+            border-radius: 10px;
+            overflow: hidden;
+            backdrop-filter: blur(4px);
+            z-index: 90;
+        }
+
+        #minimap-canvas {
+            width: 100%;
+            height: 100%;
+        }
+
+        .stat-card {
+            background: rgba(0,0,0,0.6);
+            color: white;
+            padding: 8px 15px;
+            border-radius: 10px;
+            backdrop-filter: blur(5px);
+            font-weight: bold;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+
+        #controls-wrapper {
+            position: absolute;
+            bottom: 20px;
+            width: 100%;
+            display: flex;
+            justify-content: space-between;
+            padding: 0 20px;
+            box-sizing: border-box;
+            pointer-events: none;
+            z-index: 100;
+        }
+
+        .control-pad { display: flex; gap: 15px; pointer-events: auto; }
+
+        .joystick-btn {
+            width: 70px;
+            height: 70px;
+            background: rgba(255,255,255,0.2);
+            border: 2px solid white;
+            border-radius: 50%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            touch-action: none;
+            user-select: none;
+        }
+
+        .joystick-btn svg { width: 35px; height: 35px; fill: white; }
+
+        #mode-toast {
+            position: absolute;
+            top: 60px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(255, 193, 7, 0.9);
+            color: black;
+            padding: 5px 20px;
+            border-radius: 20px;
+            font-weight: bold;
+            display: none;
+            z-index: 50;
+        }
+
+        #render-target {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <div id="render-target"></div>
+    
+    <div id="overlay">
+        <h1>CITY RICKSHAW SIM</h1>
+        <button id="start-btn" class="btn">START ENGINE</button>
+    </div>
+
+    <div id="death-screen">
+        <h1 style="color: #ff4444; font-size: 3rem; letter-spacing: 2px;">CRASHED</h1>
+        <p style="font-size: 2rem; margin: 20px; font-weight: bold;">Drive carefully</p>
+        <button id="retry-btn" class="btn">RESTART ENGINE</button>
+    </div>
+
+    <div id="hud">
+        <div class="stat-card">SPEED: <span id="speed-val">0</span> km/h</div>
+        <div class="stat-card">ALT: <span id="alt-val">0</span> m</div>
+    </div>
+
+    <div id="minimap-container">
+        <canvas id="minimap-canvas"></canvas>
+    </div>
+
+    <div id="mode-toast">MODE: SINGHAM</div>
+
+    <div id="controls-wrapper">
+        <div class="control-pad">
+            <div class="joystick-btn" id="ctrl-left"><svg viewBox="0 0 24 24"><path d="M15.41 16.59L10.83 12l4.58-4.59L14 6l-6 6 6 6 1.41-1.41z"/></svg></div>
+            <div class="joystick-btn" id="ctrl-right"><svg viewBox="0 0 24 24"><path d="M8.59 16.59L13.17 12 8.59 7.41 10 6l6 6-6 6-1.41-1.41z"/></svg></div>
+        </div>
+        <div class="control-pad">
+            <div class="joystick-btn" id="ctrl-accel"><svg viewBox="0 0 24 24"><path d="M7.41 15.41L12 10.83l4.59 4.58L18 14l-6-6-6 6z"/></svg></div>
+            <div class="joystick-btn" id="ctrl-brake"><svg viewBox="0 0 24 24"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></svg></div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // --- GAME ENGINE STATE ---
+    let gameRunning = false;
+    let audioCtx = null;
+    let isDisco = false;
+    let discoInterval = null;
+    let currentMode = 0; 
+    const modes = ["SINGHAM", "DISCO FEVER", "MAYUR WINGS"];
+    let buildings = [];
+    let isNitro = false;
+    let nitroTimer = 0;
+    let clock = new THREE.Clock();
+
+    // MINI-MAP VARIABLES
+    let minimapCanvas, minimapCtx;
+
+    let scene, camera, renderer, rickshaw, wings = [], backPanelTexture, exhaustFire, hemiLight;
+    let state = { speed: 0, rot: 0, altitude: 0, accel: false, brake: false, left: false, right: false, lift: false };
+
+    const startBtn = document.getElementById('start-btn');
+    const retryBtn = document.getElementById('retry-btn');
+    const overlay = document.getElementById('overlay');
+    const deathScreen = document.getElementById('death-screen');
+    const modeToast = document.getElementById('mode-toast');
+
+    startBtn.onclick = () => {
+        if (!audioCtx) {
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        overlay.style.display = 'none';
+        initScene();
+        initMinimap(); // Initialize map
+        gameRunning = true;
+        animate();
+    };
+
+    retryBtn.onclick = () => {
+        deathScreen.style.display = 'none';
+        resetGame();
+    };
+
+    function initMinimap() {
+        minimapCanvas = document.getElementById('minimap-canvas');
+        minimapCanvas.width = 150;
+        minimapCanvas.height = 150;
+        minimapCtx = minimapCanvas.getContext('2d');
+    }
+
+    function resetGame() {
+        state.speed = 0;
+        state.altitude = 0;
+        state.rot = 0;
+        isNitro = false;
+        if (exhaustFire) exhaustFire.visible = false;
+        if (rickshaw) {
+            rickshaw.position.set(0, 0.1, 0); 
+            rickshaw.rotation.set(0, 0, 0);
+        }
+        gameRunning = true;
+        animate();
+    }
+
+    function initScene() {
+        if (scene) return; 
+
+        scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x87CEEB);
+        scene.fog = new THREE.Fog(0x87CEEB, 100, 1200);
+
+        const target = document.getElementById('render-target');
+        camera = new THREE.PerspectiveCamera(75, target.clientWidth / target.clientHeight, 0.1, 5000);
+        
+        renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(target.clientWidth, target.clientHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        target.appendChild(renderer.domElement);
+
+        hemiLight = new THREE.HemisphereLight(0xffffff, 0x444444, 1);
+        scene.add(hemiLight);
+        
+        const sun = new THREE.DirectionalLight(0xffffff, 0.8);
+        sun.position.set(50, 100, 50);
+        scene.add(sun);
+
+        const groundGeo = new THREE.PlaneGeometry(10000, 10000);
+        const groundMat = new THREE.MeshStandardMaterial({ color: 0x1a4d1a }); 
+        const ground = new THREE.Mesh(groundGeo, groundMat);
+        ground.rotation.x = -Math.PI / 2;
+        ground.position.y = -0.05; 
+        scene.add(ground);
+
+        const roadMat = new THREE.MeshStandardMaterial({ color: 0x222222 });
+        const lineMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+        const roadWidth = 14;
+        
+        for (let i = -1600; i <= 1600; i += 200) {
+            const hRoad = new THREE.Mesh(new THREE.PlaneGeometry(3200, roadWidth), roadMat);
+            hRoad.rotation.x = -Math.PI / 2;
+            hRoad.position.set(0, 0, i);
+            scene.add(hRoad);
+
+            const vRoad = new THREE.Mesh(new THREE.PlaneGeometry(roadWidth, 3200), roadMat);
+            vRoad.rotation.x = -Math.PI / 2;
+            vRoad.position.set(i, 0, 0);
+            scene.add(vRoad);
+
+            const hLine = new THREE.Mesh(new THREE.PlaneGeometry(3200, 0.3), lineMat);
+            hLine.rotation.x = -Math.PI / 2;
+            hLine.position.set(0, 0.01, i);
+            scene.add(hLine);
+
+            const vLine = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 3200), lineMat);
+            vLine.rotation.x = -Math.PI / 2;
+            vLine.position.set(i, 0.01, 0);
+            scene.add(vLine);
+        }
+
+        createBuildings();
+        buildRickshaw();
+        setupInputHandlers();
+    }
+
+    function createBuildings() {
+        const buildingGeo = new THREE.BoxBufferGeometry(1, 1, 1);
+        
+        const createWindowTexture = (color, glassColor) => {
+            const canvas = document.createElement('canvas');
+            canvas.width = 64; canvas.height = 64;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = color;
+            ctx.fillRect(0, 0, 64, 64);
+            ctx.fillStyle = glassColor;
+            for(let x=8; x<64; x+=16) {
+                for(let y=8; y<64; y+=16) {
+                    ctx.fillRect(x, y, 8, 8);
+                }
+            }
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+            return tex;
+        };
+
+        const cityColors = [
+            { base: '#3a3a3a', glass: '#88ccff' },
+            { base: '#5d5d5d', glass: '#ffee99' },
+            { base: '#2c3e50', glass: '#3498db' },
+            { base: '#7f8c8d', glass: '#ecf0f1' },
+            { base: '#4b3832', glass: '#be9b7b' }
+        ];
+
+        for(let i=0; i < 1500; i++) {
+            const variant = cityColors[Math.floor(Math.random() * cityColors.length)];
+            const isTall = Math.random() > 0.90;
+            const h = isTall ? (50 + Math.random() * 80) : (8 + Math.random() * 30);
+            const w = 10 + Math.random() * 10;
+            const d = 10 + Math.random() * 10;
+            
+            const tex = createWindowTexture(variant.base, variant.glass);
+            tex.repeat.set(w/4, h/4);
+
+            const b = new THREE.Mesh(buildingGeo, new THREE.MeshStandardMaterial({ 
+                map: tex,
+                roughness: 0.4,
+                metalness: 0.1
+            }));
+            
+            b.scale.set(w, h, d);
+            
+            let x, z;
+            let onRoad = true;
+            while(onRoad) {
+                x = (Math.random() - 0.5) * 2800;
+                z = (Math.random() - 0.5) * 2800;
+                const checkX = Math.abs(x % 200);
+                const checkZ = Math.abs(z % 200);
+                if (checkX > 18 && checkZ > 18) onRoad = false;
+            }
+            
+            b.position.set(x, h/2, z);
+            b.updateMatrixWorld();
+            b.userData.box = new THREE.Box3().setFromObject(b);
+            b.userData.height = h;
+            buildings.push(b);
+            scene.add(b);
+        }
+    }
+
+    function buildRickshaw() {
+        rickshaw = new THREE.Group();
+        const matGreen = new THREE.MeshStandardMaterial({ color: 0x1b5e20 });
+        const matYellow = new THREE.MeshStandardMaterial({ color: 0xffeb3b });
+        const matBlack = new THREE.MeshStandardMaterial({ color: 0x111111 });
+
+        rickshaw.add(new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.5, 3.2), matGreen));
+        rickshaw.children[0].position.y = 0.5;
+
+        const back = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.5, 0.4), matGreen);
+        back.position.set(0, 1.25, 1.4);
+        rickshaw.add(back);
+
+        const canvas = document.createElement('canvas');
+        canvas.width = 256; canvas.height = 128;
+        backPanelTexture = new THREE.CanvasTexture(canvas);
+        updateBackPanelText(modes[0]);
+        
+        const textMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.7), new THREE.MeshBasicMaterial({ map: backPanelTexture, transparent: true }));
+        textMesh.position.set(0, 1.25, 1.61); 
+        rickshaw.add(textMesh);
+
+        const roof = new THREE.Mesh(new THREE.BoxGeometry(2, 0.1, 3.5), matYellow);
+        roof.position.y = 2.4;
+        rickshaw.add(roof);
+
+        exhaustFire = new THREE.Mesh(new THREE.ConeGeometry(0.3, 1.5, 8), new THREE.MeshBasicMaterial({ color: 0xff4500, transparent: true, opacity: 0.8 }));
+        exhaustFire.rotation.x = -Math.PI / 2;
+        exhaustFire.position.set(0, 0.5, 1.8);
+        exhaustFire.visible = false;
+        rickshaw.add(exhaustFire);
+
+        const wGeo = new THREE.CylinderGeometry(0.45, 0.45, 0.35, 16);
+        [[0, -1.3], [0.95, 1.2], [-0.95, 1.2]].forEach(p => {
+            const w = new THREE.Mesh(wGeo, matBlack);
+            w.rotation.z = Math.PI/2;
+            w.position.set(p[0], 0.45, p[1]);
+            rickshaw.add(w);
+        });
+
+        const wShape = new THREE.Shape();
+        wShape.moveTo(0,0); 
+        wShape.quadraticCurveTo(2, 2, 4, 0); 
+        wShape.quadraticCurveTo(2, -1, 0, 0);
+        const wMat = new THREE.MeshPhongMaterial({ color: 0x00bcd4, side: 2, transparent: true, opacity: 0.8 });
+        
+        const lw = new THREE.Mesh(new THREE.ShapeGeometry(wShape), wMat);
+        lw.position.set(-0.9, 1.5, 0); 
+        lw.rotation.y = Math.PI; 
+        lw.visible = false;
+        rickshaw.add(lw);
+        
+        const rw = new THREE.Mesh(new THREE.ShapeGeometry(wShape), wMat);
+        rw.position.set(0.9, 1.5, 0); 
+        rw.visible = false;
+        rickshaw.add(rw);
+
+        wings = [lw, rw];
+        scene.add(rickshaw);
+    }
+
+    function updateBackPanelText(text, bgColor = '#ffeb3b') {
+        if (!backPanelTexture) return;
+        const ctx = backPanelTexture.image.getContext('2d');
+        ctx.clearRect(0, 0, 256, 128);
+        ctx.fillStyle = bgColor; ctx.fillRect(0, 40, 256, 48);
+        ctx.fillStyle = '#000000'; ctx.font = 'bold 32px Arial'; ctx.textAlign = 'center';
+        ctx.fillText(text, 128, 75);
+        backPanelTexture.needsUpdate = true;
+    }
+
+    function setupInputHandlers() {
+        const bind = (id, key) => {
+            const el = document.getElementById(id);
+            if(!el) return;
+            el.addEventListener('mousedown', (e) => { e.preventDefault(); state[key] = true; });
+            el.addEventListener('mouseup', () => state[key] = false);
+            el.addEventListener('touchstart', (e) => { e.preventDefault(); state[key] = true; });
+            el.addEventListener('touchend', () => state[key] = false);
+        };
+        bind('ctrl-left', 'left'); bind('ctrl-right', 'right');
+        bind('ctrl-accel', 'accel'); bind('ctrl-brake', 'brake');
+
+        window.onkeydown = (e) => {
+            if (!gameRunning) return;
+            const k = e.key.toLowerCase();
+            if (k === 'arrowup' || k === 'w') state.accel = true;
+            if (k === 'arrowdown' || k === 's') state.brake = true;
+            if (k === 'arrowleft' || k === 'a') state.left = true;
+            if (k === 'arrowright' || k === 'd') state.right = true;
+            if (k === ' ') {
+                state.lift = true;
+                if (currentMode === 0 && !isNitro) activateNitro();
+            }
+            if (e.key === 'Shift') cycleModes();
+        };
+        window.onkeyup = (e) => {
+            const k = e.key.toLowerCase();
+            if (k === 'arrowup' || k === 'w') state.accel = false;
+            if (k === 'arrowdown' || k === 's') state.brake = false;
+            if (k === 'arrowleft' || k === 'a') state.left = false;
+            if (k === 'arrowright' || k === 'd') state.right = false;
+            if (k === ' ') state.lift = false;
+        };
+    }
+
+    function activateNitro() {
+        isNitro = true;
+        nitroTimer = Date.now() + 5000;
+        exhaustFire.visible = true;
+        playNitroSound();
+    }
+
+    function playNitroSound() {
+        if (!audioCtx || audioCtx.state !== 'running') return;
+        const osc = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(100, audioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(400, audioCtx.currentTime + 0.5);
+        g.gain.setValueAtTime(0.1, audioCtx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 1.0);
+        osc.connect(g); g.connect(audioCtx.destination);
+        osc.start(); osc.stop(audioCtx.currentTime + 1.0);
+    }
+
+    function cycleModes() {
+        currentMode = (currentMode + 1) % modes.length;
+        isDisco = false; isNitro = false; exhaustFire.visible = false;
+        if(hemiLight) hemiLight.color.set(0xffffff);
+        if(scene) scene.background.set(0x87CEEB);
+        if(discoInterval) { clearInterval(discoInterval); discoInterval = null; }
+        wings.forEach(w => { w.visible = false; w.rotation.z = 0; });
+
+        if(currentMode === 1) { 
+            isDisco = true; 
+            discoInterval = setInterval(discoPulse, 200); 
+        }
+        if(currentMode === 2) { wings.forEach(w => w.visible = true); }
+
+        modeToast.innerText = "MODE: " + modes[currentMode];
+        modeToast.style.display = 'block';
+        setTimeout(() => modeToast.style.display = 'none', 1500);
+        updateBackPanelText(modes[currentMode]);
+    }
+
+    function discoPulse() {
+        if (!isDisco || !gameRunning) return;
+        const colors = [0xff0000, 0x00ff00, 0x0000ff, 0xffff00, 0xff00ff, 0x00ffff];
+        const randomCol = colors[Math.floor(Math.random() * colors.length)];
+        if(hemiLight) hemiLight.color.set(randomCol);
+        if(scene) scene.background.set(randomCol);
+        updateBackPanelText(modes[1], '#' + randomCol.toString(16).padStart(6, '0'));
+        playBeep();
+    }
+
+    function checkCollisions() {
+        const rickBox = new THREE.Box3().setFromObject(rickshaw);
+        let currentLandedHeight = 0;
+        for (let b of buildings) {
+            if (rickBox.intersectsBox(b.userData.box)) {
+                if (state.altitude >= b.userData.height - 0.65) {
+                    currentLandedHeight = Math.max(currentLandedHeight, b.userData.height);
+                } else {
+                    handleDeath();
+                    return 0;
+                }
+            }
+        }
+        return currentLandedHeight;
+    }
+
+    function handleDeath() {
+        if (!gameRunning) return;
+        gameRunning = false;
+        deathScreen.style.display = 'flex';
+    }
+
+    function playBeep() {
+        if (!audioCtx || audioCtx.state !== 'running') return;
+        const osc = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        osc.frequency.value = 400 + (Math.random() * 200); 
+        g.gain.setValueAtTime(0.05, audioCtx.currentTime);
+        osc.connect(g); g.connect(audioCtx.destination);
+        osc.start(); osc.stop(audioCtx.currentTime + 0.1);
+    }
+
+    // DRAWING THE MINI-MAP
+    function drawMinimap() {
+        if (!minimapCtx || !rickshaw) return;
+
+        const ctx = minimapCtx;
+        const mapSize = 150;
+        const zoom = 0.5; // Scale factor for the map visibility
+        const cx = mapSize / 2;
+        const cy = mapSize / 2;
+
+        ctx.clearRect(0, 0, mapSize, mapSize);
+
+        // 1. Draw Buildings (Nearby)
+        ctx.fillStyle = "rgba(255, 255, 255, 0.6)";
+        buildings.forEach(b => {
+            // Calculate relative position (offset from player)
+            const dx = (b.position.x - rickshaw.position.x) * zoom;
+            const dz = (b.position.z - rickshaw.position.z) * zoom;
+
+            // Only draw if within map visual range
+            if (Math.abs(dx) < cx && Math.abs(dz) < cy) {
+                ctx.fillRect(cx + dx - 2, cy + dz - 2, 4, 4);
+            }
+        });
+
+        // 2. Draw Player (Triangle pointing in heading direction)
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(-state.rot); // Correct rotation for canvas space
+        ctx.fillStyle = "#ffc107"; // Rickshaw Yellow
+        ctx.beginPath();
+        ctx.moveTo(0, -8); // Top point
+        ctx.lineTo(-6, 6);
+        ctx.lineTo(6, 6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+    }
+
+    function animate() {
+        if (!gameRunning) return;
+        requestAnimationFrame(animate);
+        const time = clock.getElapsedTime();
+
+        const accelRate = isNitro ? 0.045 : 0.015;
+        const topSpeed = isNitro ? -2.55 : -0.85;
+
+        if (state.accel) state.speed = Math.max(state.speed - accelRate, topSpeed);
+        else if (state.brake) state.speed = Math.min(state.speed + 0.02, 0.3);
+        else state.speed *= 0.98;
+
+        const turnV = Math.abs(state.speed) > 0.05 ? 0.045 : 0;
+        if (state.left) state.rot += turnV;
+        if (state.right) state.rot -= turnV;
+
+        const surfaceHeight = checkCollisions();
+        
+        if (currentMode === 2) {
+            const flapSpeed = 10 + (Math.abs(state.speed) * 20);
+            const flapAngle = Math.sin(time * flapSpeed) * 0.5;
+            wings[0].rotation.z = -flapAngle;
+            wings[1].rotation.z = flapAngle;
+            if (state.lift) state.altitude = Math.min(state.altitude + 0.75, 400); 
+        }
+
+        state.altitude = Math.max(state.altitude - 0.15, surfaceHeight);
+
+        if (rickshaw) {
+            rickshaw.rotation.y = state.rot;
+            rickshaw.position.x += Math.sin(state.rot) * state.speed;
+            rickshaw.position.z += Math.cos(state.rot) * state.speed;
+            rickshaw.position.y = state.altitude;
+            const cPos = new THREE.Vector3(0, 5, 12).applyAxisAngle(new THREE.Vector3(0, 1, 0), state.rot);
+            camera.position.lerp(rickshaw.position.clone().add(cPos), 0.1);
+            camera.lookAt(rickshaw.position.clone().add(new THREE.Vector3(0, 1.5, 0)));
+        }
+
+        document.getElementById('speed-val').innerText = Math.abs(Math.round(state.speed * 140));
+        document.getElementById('alt-val').innerText = Math.round(state.altitude);
+        
+        drawMinimap(); // Update the Map every frame
+        renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', () => {
+        if (!camera || !renderer) return;
+        const target = document.getElementById('render-target');
+        camera.aspect = target.clientWidth / target.clientHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(target.clientWidth, target.clientHeight);
+    });
+</script>
+</body>
+</html>
